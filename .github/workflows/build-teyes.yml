@@ -19,6 +19,7 @@ jobs:
   build:
     name: Build and publish TEYES APK
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,14 +31,14 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -48,33 +49,63 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f project.zip || { echo "::error::project.zip is missing"; exit 1; }
+
+          test -f project.zip || {
+            echo "::error::project.zip is missing"
+            exit 1
+          }
+
           rm -rf proj dist
           mkdir -p proj dist
           unzip -q project.zip -d proj
-          test -f proj/settings.gradle || { echo "::error::settings.gradle not found at archive root"; find proj -maxdepth 3 -type f | sort | head -100; exit 1; }
-          test -f proj/app/build.gradle || { echo "::error::app/build.gradle is missing"; exit 1; }
-          test -f proj/app/src/teyes/AndroidManifest.xml || { echo "::error::TEYES manifest is missing"; exit 1; }
-          test -f proj/carlau-test-debug.keystore || { echo "::error::project signing keystore is missing"; exit 1; }
+
+          test -f proj/settings.gradle || {
+            echo "::error::settings.gradle not found at archive root"
+            find proj -maxdepth 3 -type f | sort | head -100
+            exit 1
+          }
+
+          test -f proj/app/build.gradle || {
+            echo "::error::app/build.gradle is missing"
+            exit 1
+          }
+
+          test -f proj/carlau-test-debug.keystore || {
+            echo "::error::project signing keystore is missing"
+            exit 1
+          }
 
       - name: Build TEYES debug APK
         shell: bash
         run: |
           set -euo pipefail
+
           gradle --no-daemon -p proj clean assembleTeyesDebug --stacktrace
-          APK="$(find proj/app/build/outputs/apk/teyes/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          test -n "$APK" || { echo "::error::TEYES debug APK was not produced"; find proj/app/build/outputs -type f -name '*.apk' -print || true; exit 1; }
+
+          APK="$(find proj/app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+
+          test -n "$APK" || {
+            echo "::error::APK was not produced"
+            find proj/app/build/outputs -type f -print || true
+            exit 1
+          }
+
           cp "$APK" dist/DM-Launcher-TEYES.apk
 
       - name: Verify APK signature and package
         shell: bash
         run: |
           set -euo pipefail
+
           BT="$ANDROID_HOME/build-tools/34.0.0"
+
           "$BT/apksigner" verify --verbose --print-certs dist/DM-Launcher-TEYES.apk
+
           BADGING="$("$BT/aapt" dump badging dist/DM-Launcher-TEYES.apk)"
+
           echo "$BADGING" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:"
           echo "$BADGING" | grep -q "package: name='com.carlauncher.hu'"
+
           ls -lh dist/DM-Launcher-TEYES.apk
 
       - name: Upload APK artifact

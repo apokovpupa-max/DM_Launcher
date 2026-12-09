@@ -1,3 +1,4 @@
+
 name: Build DM Launcher APK
 
 on:
@@ -59,19 +60,40 @@ jobs:
           mkdir -p proj dist
           unzip -q project.zip -d proj
 
-          test -f proj/settings.gradle || {
-            echo "::error::settings.gradle not found at archive root"
-            find proj -maxdepth 3 -type f | sort | head -100
+          # Find Gradle project even when ZIP contains a wrapper folder.
+          mapfile -t SETTINGS_FILES < <(
+            find proj -maxdepth 6 -type f -name settings.gradle \
+              -not -path '*/.gradle/*' -print | sort
+          )
+
+          if [ "${#SETTINGS_FILES[@]}" -eq 0 ]; then
+            echo "::error::settings.gradle was not found"
+            find proj -maxdepth 6 -type f | sort | head -150
+            exit 1
+          fi
+
+          if [ "${#SETTINGS_FILES[@]}" -gt 1 ]; then
+            echo "::error::Multiple settings.gradle files found"
+            printf '%s\n' "${SETTINGS_FILES[@]}"
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
+          echo "Detected project: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          test -f "$PROJECT_DIR/build.gradle" || {
+            echo "::error::build.gradle is missing"
             exit 1
           }
 
-          test -f proj/app/build.gradle || {
+          test -f "$PROJECT_DIR/app/build.gradle" || {
             echo "::error::app/build.gradle is missing"
             exit 1
           }
 
-          test -f proj/carlau-test-debug.keystore || {
-            echo "::error::project signing keystore is missing"
+          test -f "$PROJECT_DIR/carlau-test-debug.keystore" || {
+            echo "::error::Signing keystore is missing"
             exit 1
           }
 
@@ -80,13 +102,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          gradle --no-daemon -p proj clean assembleTeyesDebug --stacktrace
+          gradle --no-daemon -p "$PROJECT_DIR" clean assembleTeyesDebug --stacktrace
 
-          APK="$(find proj/app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk" \
+            -type f -name '*.apk' -print -quit)"
 
           test -n "$APK" || {
             echo "::error::APK was not produced"
-            find proj/app/build/outputs -type f -print || true
+            find "$PROJECT_DIR/app/build/outputs" -type f -print || true
             exit 1
           }
 
@@ -99,7 +122,8 @@ jobs:
 
           BT="$ANDROID_HOME/build-tools/34.0.0"
 
-          "$BT/apksigner" verify --verbose --print-certs dist/DM-Launcher-TEYES.apk
+          "$BT/apksigner" verify --verbose --print-certs \
+            dist/DM-Launcher-TEYES.apk
 
           BADGING="$("$BT/aapt" dump badging dist/DM-Launcher-TEYES.apk)"
 

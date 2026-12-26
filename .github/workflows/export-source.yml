@@ -1,0 +1,34 @@
+name: Export build-117 source archive
+
+on:
+  push:
+    branches:
+      - temp/extract-build-117-source
+    paths:
+      - '.github/workflows/export-source.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact branch snapshot
+        uses: actions/checkout@v4
+      - name: Extract project archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p exported
+          unzip -q project.zip -d exported
+          test -n "$(find exported -type f -print -quit)"
+          echo "Files extracted: $(find exported -type f | wc -l)"
+          du -sh exported
+      - name: Upload unpacked source
+        uses: actions/upload-artifact@v4
+        with:
+          name: DM-Launcher-build-117-source
+          path: exported/
+          if-no-files-found: error
+          retention-days: 7
